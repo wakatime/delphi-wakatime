@@ -1,6 +1,6 @@
-# WakaTime Plugin for Delphi
+# WakaTime Plugin for RAD Studio / Delphi
 
-A plugin implementation for integrating [WakaTime](https://wakatime.com) to track your time activity programming with Delphi IDE's.
+A plugin implementation for integrating [WakaTime](https://wakatime.com) to track your time activity programming with Delphi and C++ Builder IDE's.
 
 Any help is appreciated! Comments, suggestions, issues, PR's! Give us a star to help!
 
@@ -10,6 +10,7 @@ The goal of this project is to provide a full integration with WakaTime with Del
 
 ## Currently supported and Tested IDE's
 
+- RAD Studio 13.0 (Delphi 13.0 Florence — 32-bit and 64-bit IDE, Delphi and C++ Builder)
 - Delphi 12.1
 - Delphi 12.0
 - Delphi 11.3
@@ -36,6 +37,7 @@ You can also show support by showing on your repository that you use this lib on
 
 2- Open the project related to your IDE version: 
 
+- WakaTimePlugin13_0.dproj - For Delphi 13.0 (Win32 and Win64 platforms)
 - WakaTimePlugin12_0.dproj - For Delphi 12.0 and Delphi 12.1
 - WakaTimePlugin11_3.dproj - For Delphi 11.3
 - WakaTimePlugin10.dproj   - For Delphi 10.0
@@ -46,6 +48,10 @@ You can also show support by showing on your repository that you use this lib on
 > Note: If your IDE is not listed here, don't be afraid, just go to the section **Adding to new IDE** and get back here after to continue.
 
 3- Build and Install
+
+> **Delphi 13 64-bit IDE:** To use the plugin in the 64-bit IDE (`bds.exe` 64-bit), select the **Win64** platform in the Project Manager and build the package. This outputs `WakaTimePlugin13_0.bpl` into the `Win64` BPL folder (e.g. `C:\Users\Public\Documents\Embarcadero\Studio\37.0\Bpl\Win64`). Install that 64-bit BPL via **Component > Install Packages... > Add**. For the 32-bit IDE, build the **Win32** platform instead.
+
+> **C++ Builder:** When working on a C++ Builder project (or editing `.cpp`, `.cc`, `.cxx`, `.h`, `.hh`, `.hpp` files), heartbeats are automatically reported with the `cppbuilder-wakatime` plugin identifier so your dashboard shows C++ Builder as the editor.
 
 4- Close the project
 
@@ -80,7 +86,7 @@ Before start close all projects opened on your Delphi IDE.
 
 ## Know Issues
 
-1- Before removing the package close all files on the editor, or you will get an invalid pointer operation. For some reason removing the reference on package removal with the files opened on the editor is trying to remove the reference more than one time, causing this error. I'm investigating the root cause.
+1- ~~Invalid pointer operation when closing the IDE with an open project~~ Fixed: editor notifiers now properly release their IDE registrations and are reference-counted safely during shutdown.
 
 2- On Delphi 7 sometimes after compiling and clicking on install the IDE hangs and closes, just open the IDE again and add the BPL using the menu -> component -> install packages -> add -> select the BPL's compiled inside the path: C:\Program Files\Borland\Projects\Bpl\WakatimeD7.bpl
 
