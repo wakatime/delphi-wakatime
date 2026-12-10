@@ -13,9 +13,11 @@ type
     FPluginLogFileName: string;
     FCLIPath: string;
     FUserProfilePath: string;
+    FIDEPersonality: string;
     FWakaTimeInstaller: TWakaTimeCLIInstallerThread;
-  private  
+  private
     function GetCLIInstalled: Boolean;
+    procedure DetermineIDEPersonality;
   public
     constructor Create;
     destructor Destroy; override;
@@ -29,8 +31,10 @@ type
 
     property CLIPath: string read FCLIPath;
     property CLIInstalled: Boolean read GetCLIInstalled;
+    property IDEPersonality: string read FIDEPersonality;
   end;
 
+function IsCppBuilderFileOrPersonality(const FileName, Personality: string): Boolean;
 
 function WakaSettings(AutoLoad: Boolean = True): TWakaTimeSettings;
 
@@ -39,7 +43,7 @@ implementation
 {$I DelphiVersions.inc}
 
 uses
-  SysUtils, IniFiles;
+  ToolsAPI, SysUtils, IniFiles, StrUtils;
 
 var
   _WakaSettings: TWakaTimeSettings = nil;
@@ -62,8 +66,13 @@ end;
 const
   WakaTimeConfigFile = '\.wakatime.cfg';
 
+  {$IFDEF DELPHI_13_0_FLORENCE}
+  WakaPluginLogFileName = 'wakatime-d13_0.log';
+  {$ENDIF}
+  {$IFNDEF DELPHI_13_0_FLORENCE}
   {$IFDEF DELPHI_12_0_ATHENS}
   WakaPluginLogFileName = 'wakatime-d12_0.log';
+  {$ENDIF}
   {$ENDIF}
   {$IFDEF DELPHI_11_3_ALEXANDRIA}
   WakaPluginLogFileName = 'wakatime-d11_3.log';
@@ -134,6 +143,9 @@ const
   {$IFDEF DELPHI_6}
   WakaPluginLogFileName = 'wakatime-d6.log';
   {$ENDIF}
+  {$IF CompilerVersion < 14.0}
+  WakaPluginLogFileName = 'wakatime.log';
+  {$IFEND}
 
 
 constructor TWakaTimeSettings.Create;
@@ -141,6 +153,44 @@ begin
   FUserProfilePath := GetEnvironmentVariable('USERPROFILE');
   FCLIPath := FUserProfilePath + '\.wakatime\';
   FWakaTimeInstaller := TWakaTimeCLIInstallerThread.Create(FCLIPath);
+  DetermineIDEPersonality;
+end;
+
+procedure TWakaTimeSettings.DetermineIDEPersonality;
+{$IF CompilerVersion >= 23.0}
+var
+  PersonalityServices: IOTAPersonalityServices100;
+{$IFEND}
+begin
+  FIDEPersonality := 'delphi';
+
+  {$IF CompilerVersion >= 23.0}
+  try
+    if Supports(BorlandIDEServices, IOTAPersonalityServices100, PersonalityServices) then
+      if IsCppBuilderFileOrPersonality('', PersonalityServices.GetCurrentPersonality) then
+        FIDEPersonality := 'cppbuilder';
+  except
+    // Keep default Delphi personality if the IDE services are not ready yet
+  end;
+  {$IFEND}
+end;
+
+function IsCppBuilderFileOrPersonality(const FileName, Personality: string): Boolean;
+const
+  CppExtensions: array[0..5] of string = ('.cpp', '.cc', '.cxx', '.h', '.hh', '.hpp');
+var
+  I: Integer;
+begin
+  Result := Pos('cppbuilder', LowerCase(Personality)) > 0;
+  if Result then
+    Exit;
+
+  for I := Low(CppExtensions) to High(CppExtensions) do
+    if SameText(ExtractFileExt(FileName), CppExtensions[I]) then
+    begin
+      Result := True;
+      Exit;
+    end;
 end;
 
 destructor TWakaTimeSettings.Destroy;

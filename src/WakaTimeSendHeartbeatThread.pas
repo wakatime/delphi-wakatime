@@ -15,10 +15,12 @@ type
     FIsFile: Boolean;
     FTotalLines: Integer;
     FIsWrite: Boolean;
+    FPersonality: string;
+    function GetUserAgent: string;
   protected
     procedure Execute; override;
   public
-    constructor Create(CLIPath, APIKey, FileName, ProjectName: string;
+    constructor Create(CLIPath, APIKey, Personality, FileName, ProjectName: string;
       IsFile: Boolean; TotalLines: Integer; IsWrite: Boolean);
   end;
 
@@ -35,8 +37,13 @@ uses
 const
   PluginVersion = '1.73.1'; // Replace with actual plugin version
 
+  {$IFDEF DELPHI_13_0_FLORENCE}
+  DelphiVersion = '13.0';
+  {$ENDIF}
+  {$IFNDEF DELPHI_13_0_FLORENCE}
   {$IFDEF DELPHI_12_0_ATHENS}
   DelphiVersion = '12.0';
+  {$ENDIF}
   {$ENDIF}
   {$IFDEF DELPHI_11_3_ALEXANDRIA}
   DelphiVersion = '11.3';
@@ -107,9 +114,11 @@ const
   {$IFDEF DELPHI_6}
   DelphiVersion = '6.0';
   {$ENDIF}
-  UserAgent = 'delphi/' + DelphiVersion + ' delphi-wakatime/' + PluginVersion;
+  {$IF CompilerVersion < 14.0}
+  DelphiVersion = 'unknown';
+  {$IFEND}
 
-constructor TSendHeartbeatThread.Create(CLIPath, APIKey, FileName,
+constructor TSendHeartbeatThread.Create(CLIPath, APIKey, Personality, FileName,
   ProjectName: string; IsFile: Boolean; TotalLines: Integer; IsWrite: Boolean);
 begin
   inherited Create(False);
@@ -118,9 +127,18 @@ begin
   FAPIKey := APIKey;
   FFileName := FileName;
   FProjectName := ChangeFileExt(ProjectName, '');
+  FPersonality := Personality;
   FIsFile := IsFile;
   FTotalLines := TotalLines;
   FIsWrite := IsWrite;
+end;
+
+function TSendHeartbeatThread.GetUserAgent: string;
+begin
+  if SameText(FPersonality, 'cppbuilder') then
+    Result := 'delphi/' + DelphiVersion + ' cppbuilder-wakatime/' + PluginVersion
+  else
+    Result := 'delphi/' + DelphiVersion + ' delphi-wakatime/' + PluginVersion;
 end;
 
 procedure TSendHeartbeatThread.Execute;
@@ -139,7 +157,8 @@ begin
     exit;
   end;
 
-  CLIFileName := Format('"%swakatime-cli.exe"', [FCLIPath]);
+  // ShellExecute expects lpFile without surrounding quotes
+  CLIFileName := IncludeTrailingPathDelimiter(FCLIPath) + 'wakatime-cli.exe';
 
   // Prepare the command line
   Commands := TStringList.Create;
@@ -147,7 +166,7 @@ begin
     Commands.Add('--entity "' + FFileName + '"');
     Commands.Add('--lines-in-file ' + IntToStr(FTotalLines));
     Commands.Add('--alternate-project "' + FProjectName + '"');
-    Commands.Add('--plugin "' + UserAgent + '"');
+    Commands.Add('--plugin "' + GetUserAgent + '"');
 
     CommandLine := ReplaceStr(Commands.Text, '=', '');
     CommandLine := ReplaceStr(CommandLine, #13#10, ' ');
@@ -166,9 +185,11 @@ begin
     TWakaTimeLogger.Log('With commands: ' + CommandLine);
     try
       // Execute the command
-      ShellExecute(0, Operation, FileName, Parameters, Directory, ShowCommand);
-
-      TWakaTimeLogger.Log('Command executed.');
+      if Cardinal(ShellExecute(0, Operation, FileName, Parameters, Directory, ShowCommand)) <= 32 then
+        TWakaTimeLogger.Log('Failed to launch wakatime-cli (error ' +
+          IntToStr(GetLastError) + ').')
+      else
+        TWakaTimeLogger.Log('Command executed.');
 
     except
       on E: Exception do
