@@ -9,6 +9,7 @@ uses
   WakaTimeHeartbeatSender in '..\src\WakaTimeHeartbeatSender.pas',
   WakaTimeLogger in '..\src\WakaTimeLogger.pas',
   WakaTimeSendHeartbeatThread in '..\src\WakaTimeSendHeartbeatThread.pas',
+  WakaTimeTodayStats in '..\src\WakaTimeTodayStats.pas',
   WakaTimeSettings in '..\src\WakaTimeSettings.pas';
 
 procedure Fail(const Msg: string);
@@ -22,6 +23,7 @@ var
   Installer: TWakaTimeCLIInstaller;
   Ini: TIniFile;
   Sender: TWakaTimeHeartbeatSender;
+  TodayThread: TWakaTimeTodayThread;
   StartTick: Cardinal;
 begin
   try
@@ -101,6 +103,21 @@ begin
 
       WriteLn('[E2E] Sending build heartbeat (category=building, lineno=15, cursorpos=8)');
       Sender.SendHeartbeat(SourceFile, 'My Project=v1.dproj', 42, False, 'delphi', waBuilding, 15, 8);
+
+      // 4. Query --today stats via TWakaTimeTodayThread
+      WriteLn('[E2E] Querying today stats (--today)');
+      TodayThread := TWakaTimeTodayThread.Create(CliDir);
+      TodayThread.WaitFor;
+      try
+        if TodayThread.ResultText <> '1 hr 23 mins' then
+        begin
+          Fail('Unexpected today stats: ' + TodayThread.ResultText);
+          Exit;
+        end;
+        WriteLn('[E2E] Today stats parsed OK: ' + TodayThread.ResultText);
+      finally
+        TodayThread.Free;
+      end;
 
       StartTick := GetTickCount;
       repeat

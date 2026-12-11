@@ -57,7 +57,7 @@ You can also show support by showing on your repository that you use this lib on
 
 4- Close the project
 
-5- Go to the **Tools** menu and access the new **WakaTime Settings** menu.
+5- Go to the **Tools** menu and access the new **WakaTime Settings** menu. Besides configuring your API key, the settings window also displays your **coding time for today** (`wakatime-cli --today`).
 
 6- Insert your WakaTime API key and hit OK.
 
@@ -115,8 +115,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\e2e-wakatime.ps1
 ```
 
+## Building release packages & installer
+
+1- Build all supported packages (Delphi 11.3, 12.0 and 13.0 Win32/Win64) into `dist\1.6.0\`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-packages.ps1
+```
+
+2- Compile `installer\WakaTimePlugin.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php) to generate a Windows installer that detects installed RAD Studio versions and registers the BPLs automatically.
+
+> **CI:** `.github/workflows/ci.yml` validates PowerShell syntax and the Inno Setup script on `windows-latest`. Full Delphi compilation and DUnit/E2E tests run on a self-hosted Windows runner labeled `[self-hosted, windows, delphi]` with RAD Studio installed.
+
 ## Possible Improvements
 
-1- Add an inno setup installer to simplify the process of installing. 
-
-2- Add to some package manager?
+1- Submit the updated package to Embarcadero's GetIt Package Manager for Delphi 12 and 13.

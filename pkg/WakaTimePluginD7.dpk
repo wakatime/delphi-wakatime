@@ -39,6 +39,7 @@ contains
   WakaTimeLogger in '..\src\WakaTimeLogger.pas',
   WakaTimeNotifier in '..\src\WakaTimeNotifier.pas',
   WakaTimeSendHeartbeatThread in '..\src\WakaTimeSendHeartbeatThread.pas',
-  WakaTimeSettings in '..\src\WakaTimeSettings.pas';
+  WakaTimeSettings in '..\src\WakaTimeSettings.pas',
+  WakaTimeTodayStats in '..\src\WakaTimeTodayStats.pas';
 
 end.
