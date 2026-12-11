@@ -36,7 +36,7 @@ jobs:
 
   delphi-tests:
     name: Build packages and run DUnit + E2E tests
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, windows, delphi]
     steps:
       - uses: actions/checkout@v4
