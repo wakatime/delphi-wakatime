@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   validate:
@@ -35,6 +36,7 @@ jobs:
 
   delphi-tests:
     name: Build packages and run DUnit + E2E tests
+    if: github.event_name != 'pull_request'
     runs-on: [self-hosted, windows, delphi]
     steps:
       - uses: actions/checkout@v4

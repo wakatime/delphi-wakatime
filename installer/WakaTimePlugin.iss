@@ -1,5 +1,8 @@
 #define AppName "WakaTime Plugin for RAD Studio / Delphi"
-#define AppVersion "1.6.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.6.0"
+#endif
+#define AppVersion MyAppVersion
 #define AppPublisher "Diego Garcia / WakaTime"
 #define AppURL "https://github.com/wakatime/delphi-wakatime"
 
