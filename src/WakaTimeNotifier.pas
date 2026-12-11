@@ -3,7 +3,7 @@ unit WakaTimeNotifier;
 interface
 
 uses
-  Classes, SysUtils, ToolsAPI;
+  Classes, SysUtils, ToolsAPI, WakaTimeCommandBuilder;
 
 type
   IWakaTimeSourceEditorNotifier = interface(IOTAEditorNotifier)
@@ -12,7 +12,13 @@ type
     function HasView(const View: IOTAEditView): Boolean;
     procedure Detach;
     procedure UpdateProjectName(const AProjectName: string);
-    procedure SendHeartbeatForEditor(const SourceEditor: IOTASourceEditor);
+    procedure SendHeartbeatForEditor(const SourceEditor: IOTASourceEditor;
+      Activity: TWakaTimeActivity = waCoding);
+  end;
+
+  IWakaTimeFormNotifier = interface(IOTAFormNotifier)
+    ['{6B3E8D1A-4C2F-4A9B-B8D7-2E3F4A5B6C7D}']
+    procedure Detach;
   end;
 
   // Reference-counted list of notifiers compatible with all Delphi versions
@@ -26,6 +32,8 @@ type
     function Count: Integer;
     procedure Add(const Item: IWakaTimeSourceEditorNotifier);
     procedure Remove(const Item: IWakaTimeSourceEditorNotifier);
+    procedure AddInterface(const Item: IInterface);
+    procedure RemoveInterface(const Item: IInterface);
     procedure Clear;
     property Items[Index: Integer]: IWakaTimeSourceEditorNotifier read GetItem; default;
   end;
@@ -40,14 +48,16 @@ type
     FDestroyed: Boolean;
 
     procedure SendHeartbeat(FileName: string; TotalLines: Integer; IsWrite:
-      Boolean);
+      Boolean; const View: IOTAEditView = nil; Activity: TWakaTimeActivity = waCoding);
+    procedure GetCursorPosition(const View: IOTAEditView; out Row, Col: Integer);
 
     { IWakaTimeSourceEditorNotifier }
     function GetFileName: string;
     function HasView(const View: IOTAEditView): Boolean;
     procedure Detach;
     procedure UpdateProjectName(const AProjectName: string);
-    procedure SendHeartbeatForEditor(const SourceEditor: IOTASourceEditor);
+    procedure SendHeartbeatForEditor(const SourceEditor: IOTASourceEditor;
+      Activity: TWakaTimeActivity = waCoding);
 
     { IOTANotifier }
     procedure AfterSave;
@@ -60,6 +70,37 @@ type
     procedure ViewNotification(const View: IOTAEditView; Operation: TOperation);
   public
     constructor Create(AEditor: IOTASourceEditor; const ProjectName,
+      Personality: string);
+    destructor Destroy; override;
+  end;
+
+  TWakaTimeFormNotifier = class(TNotifierObject, IOTANotifier,
+    IOTAFormNotifier, IWakaTimeFormNotifier)
+  private
+    FFormEditor: IOTAFormEditor;
+    FIndex: Integer;
+    FProjectName: string;
+    FPersonality: string;
+    FDestroyed: Boolean;
+
+    procedure SendDesignHeartbeat;
+
+    { IWakaTimeFormNotifier }
+    procedure Detach;
+
+    { IOTANotifier }
+    procedure AfterSave;
+    procedure BeforeSave;
+    procedure Destroyed;
+    procedure Modified;
+
+    { IOTAFormNotifier }
+    procedure FormActivated;
+    procedure FormSaving;
+    procedure ComponentRenamed(ComponentHandle: TOTAHandle;
+      const OldName, NewName: string);
+  public
+    constructor Create(AFormEditor: IOTAFormEditor; const ProjectName,
       Personality: string);
     destructor Destroy; override;
   end;
@@ -82,10 +123,12 @@ uses
   Windows,
   WakaTimeHeartbeatSender,
   WakaTimeLogger,
-  WakaTimeSettings;
+  WakaTimeSettings,
+  WakaTimeDebuggerNotifier;
 
 var
   SourceEditorNotifiers: TWakaTimeNotifierList = nil;
+  FormNotifiers: TWakaTimeNotifierList = nil;
   IDENotifierIndex: Integer = -1;
   WakaTimeHeartbeatSender: TWakaTimeHeartbeatSender;
 
@@ -116,6 +159,16 @@ end;
 
 procedure TWakaTimeNotifierList.Add(const Item: IWakaTimeSourceEditorNotifier);
 begin
+  AddInterface(Item);
+end;
+
+procedure TWakaTimeNotifierList.Remove(const Item: IWakaTimeSourceEditorNotifier);
+begin
+  RemoveInterface(Item);
+end;
+
+procedure TWakaTimeNotifierList.AddInterface(const Item: IInterface);
+begin
   if Assigned(Item) then
   begin
     Item._AddRef;
@@ -123,7 +176,7 @@ begin
   end;
 end;
 
-procedure TWakaTimeNotifierList.Remove(const Item: IWakaTimeSourceEditorNotifier);
+procedure TWakaTimeNotifierList.RemoveInterface(const Item: IInterface);
 var
   I: Integer;
 begin
@@ -153,6 +206,7 @@ procedure ClearSourceEditorNotifiers;
 var
   I: Integer;
   Notifier: IWakaTimeSourceEditorNotifier;
+  FormNotifier: IWakaTimeFormNotifier;
 begin
   if Assigned(SourceEditorNotifiers) then
   begin
@@ -163,6 +217,21 @@ begin
         Notifier.Detach;
         SourceEditorNotifiers.Remove(Notifier);
         Notifier := nil;
+      except
+        // Ignore errors while shutting down the IDE
+      end;
+    end;
+  end;
+
+  if Assigned(FormNotifiers) then
+  begin
+    for I := FormNotifiers.Count - 1 downto 0 do
+    begin
+      try
+        FormNotifier := FormNotifiers[I] as IWakaTimeFormNotifier;
+        FormNotifier.Detach;
+        FormNotifiers.RemoveInterface(FormNotifier);
+        FormNotifier := nil;
       except
         // Ignore errors while shutting down the IDE
       end;
@@ -206,7 +275,8 @@ begin
   Result := WakaSettings.IDEPersonality;
 end;
 
-procedure SendHeartbeatForSourceEditor(const SourceEditor: IOTASourceEditor);
+procedure SendHeartbeatForSourceEditor(const SourceEditor: IOTASourceEditor;
+  Activity: TWakaTimeActivity = waCoding);
 var
   Notifier: IWakaTimeSourceEditorNotifier;
 begin
@@ -215,16 +285,18 @@ begin
 
   Notifier := FindSourceEditorNotifier(SourceEditor.FileName);
   if Assigned(Notifier) then
-    Notifier.SendHeartbeatForEditor(SourceEditor);
+    Notifier.SendHeartbeatForEditor(SourceEditor, Activity);
 end;
 
 procedure InstallSourceEditorNotifiers(Module: IOTAModule);
 var
   I: Integer;
   SourceEditor: IOTASourceEditor;
+  FormEditor: IOTAFormEditor;
   Notifier: IWakaTimeSourceEditorNotifier;
+  FormNotifier: IWakaTimeFormNotifier;
   Project: IOTAProject;
-  ProjectName, Personality: string;
+  ProjectName, Personality, EditorFileName: string;
 begin
   if not Assigned(Module) then
     Exit;
@@ -245,34 +317,42 @@ begin
     if not Assigned(Module.ModuleFileEditors[I]) then
       Continue;
 
-    TWakaTimeLogger.Log('Checking file: ' + Module.ModuleFileEditors[I].FileName);
+    EditorFileName := Module.ModuleFileEditors[I].FileName;
+    TWakaTimeLogger.Log('Checking file: ' + EditorFileName);
 
     if Supports(Module.ModuleFileEditors[I], IOTASourceEditor, SourceEditor) then
     begin
-      TWakaTimeLogger.Log('File supports IOTASourceEditor: ' + SourceEditor.FileName);
-
-      if Assigned(FindSourceEditorNotifier(SourceEditor.FileName)) then
+      if not Assigned(FindSourceEditorNotifier(SourceEditor.FileName)) then
       begin
-        TWakaTimeLogger.Log('Notifier already exists for: ' + SourceEditor.FileName);
-        SourceEditor := nil;
-        Continue;
+        try
+          Personality := GetProjectPersonality(Project, SourceEditor.FileName);
+          Notifier := TSourceEditorNotifier.Create(SourceEditor, ProjectName, Personality);
+          SourceEditorNotifiers.Add(Notifier);
+          TWakaTimeLogger.Log('Notifier created for: ' + SourceEditor.FileName);
+          Notifier := nil;
+        except
+          on E: Exception do
+            TWakaTimeLogger.Log('Exception when creating notifier for: ' + SourceEditor.FileName + '. Error: ' + E.Message);
+        end;
       end;
-
-      try
-        Personality := GetProjectPersonality(Project, SourceEditor.FileName);
-        Notifier := TSourceEditorNotifier.Create(SourceEditor, ProjectName, Personality);
-        SourceEditorNotifiers.Add(Notifier);
-        TWakaTimeLogger.Log('Notifier created for: ' + SourceEditor.FileName);
-        Notifier := nil;
-      except
-        on E: Exception do
-          TWakaTimeLogger.Log('Exception when creating notifier for: ' + SourceEditor.FileName + '. Error: ' + E.Message);
-      end;
-
       SourceEditor := nil;
     end
+    else if Supports(Module.ModuleFileEditors[I], IOTAFormEditor, FormEditor) then
+    begin
+      try
+        Personality := GetProjectPersonality(Project, EditorFileName);
+        FormNotifier := TWakaTimeFormNotifier.Create(FormEditor, ProjectName, Personality);
+        FormNotifiers.AddInterface(FormNotifier);
+        TWakaTimeLogger.Log('Form notifier created for: ' + EditorFileName);
+        FormNotifier := nil;
+      except
+        on E: Exception do
+          TWakaTimeLogger.Log('Exception when creating form notifier for: ' + EditorFileName + '. Error: ' + E.Message);
+      end;
+      FormEditor := nil;
+    end
     else
-      TWakaTimeLogger.Log('File does not support IOTASourceEditor: ' + Module.ModuleFileEditors[I].FileName);
+      TWakaTimeLogger.Log('File does not support IOTASourceEditor or IOTAFormEditor: ' + EditorFileName);
   end;
 end;
 
@@ -286,7 +366,9 @@ var
   I: Integer;
 begin
   SourceEditorNotifiers := TWakaTimeNotifierList.Create;
+  FormNotifiers := TWakaTimeNotifierList.Create;
   WakaSettings.EnsureCLIInstalled;
+  InstallDebuggerNotifier;
 
   // install IDE notifier so that we can install editor notifiers for any newly opened module
   Services := BorlandIDEServices as IOTAServices;
@@ -331,11 +413,38 @@ begin
   end;
 end;
 
+procedure TSourceEditorNotifier.GetCursorPosition(const View: IOTAEditView; out Row, Col: Integer);
+var
+  TargetView: IOTAEditView;
+  Pos: TOTAEditPos;
+begin
+  Row := 0;
+  Col := 0;
+  try
+    TargetView := View;
+    if not Assigned(TargetView) and Assigned(FEditor) and (FEditor.EditViewCount > 0) then
+      TargetView := FEditor.EditViews[0];
+    if Assigned(TargetView) then
+    begin
+      Pos := TargetView.GetCursorPos;
+      Row := Pos.Line;
+      Col := Pos.Col;
+    end;
+  except
+    // Ignore cursor query errors when the view is closing
+  end;
+end;
+
 procedure TSourceEditorNotifier.SendHeartbeat(FileName: string; TotalLines:
-  Integer; IsWrite: Boolean);
+  Integer; IsWrite: Boolean; const View: IOTAEditView = nil; Activity: TWakaTimeActivity = waCoding);
+var
+  Row, Col: Integer;
 begin
   if Assigned(WakaTimeHeartbeatSender) then
-    WakaTimeHeartbeatSender.SendHeartbeat(FileName, FProjectName, TotalLines, IsWrite, FPersonality);
+  begin
+    GetCursorPosition(View, Row, Col);
+    WakaTimeHeartbeatSender.SendHeartbeat(FileName, FProjectName, TotalLines, IsWrite, FPersonality, Activity, Row, Col);
+  end;
 end;
 
 procedure TSourceEditorNotifier.Destroyed;
@@ -406,7 +515,7 @@ procedure TSourceEditorNotifier.ViewActivated(const View: IOTAEditView);
 begin
   try
     if Assigned(FEditor) and not FDestroyed then
-      SendHeartbeat(FEditor.FileName, FEditor.GetLinesInBuffer, False);
+      SendHeartbeat(FEditor.FileName, FEditor.GetLinesInBuffer, False, View);
   except
     // Ignore editor state changes during shutdown
   end;
@@ -483,14 +592,126 @@ begin
   FProjectName := AProjectName;
 end;
 
-procedure TSourceEditorNotifier.SendHeartbeatForEditor(const SourceEditor: IOTASourceEditor);
+procedure TSourceEditorNotifier.SendHeartbeatForEditor(const SourceEditor: IOTASourceEditor;
+  Activity: TWakaTimeActivity = waCoding);
 begin
   try
     if Assigned(SourceEditor) and not FDestroyed then
-      SendHeartbeat(SourceEditor.FileName, SourceEditor.GetLinesInBuffer, False);
+      SendHeartbeat(SourceEditor.FileName, SourceEditor.GetLinesInBuffer, False, nil, Activity);
   except
     // Ignore errors if the buffer is no longer available
   end;
+end;
+
+{ TWakaTimeFormNotifier }
+
+constructor TWakaTimeFormNotifier.Create(AFormEditor: IOTAFormEditor; const
+  ProjectName, Personality: string);
+begin
+  inherited Create;
+  FFormEditor := AFormEditor;
+  FProjectName := ProjectName;
+  FPersonality := Personality;
+  FIndex := FFormEditor.AddNotifier(Self);
+end;
+
+destructor TWakaTimeFormNotifier.Destroy;
+begin
+  if not FDestroyed then
+    Detach;
+  FFormEditor := nil;
+  inherited Destroy;
+end;
+
+procedure TWakaTimeFormNotifier.SendDesignHeartbeat;
+begin
+  try
+    if Assigned(FFormEditor) and not FDestroyed and Assigned(WakaTimeHeartbeatSender) then
+      WakaTimeHeartbeatSender.SendHeartbeat(FFormEditor.FileName, FProjectName, 0, False,
+        FPersonality, waDesigning);
+  except
+    // Ignore errors when form designer is closing
+  end;
+end;
+
+procedure TWakaTimeFormNotifier.Detach;
+var
+  FormEditor: IOTAFormEditor;
+  Idx: Integer;
+begin
+  if FDestroyed then
+    Exit;
+  FDestroyed := True;
+
+  FormEditor := FFormEditor;
+  Idx := FIndex;
+  FFormEditor := nil;
+  FIndex := -1;
+
+  if Assigned(FormEditor) and (Idx >= 0) then
+  begin
+    try
+      FormEditor.RemoveNotifier(Idx);
+    except
+      // Ignore errors during package removal / IDE shutdown
+    end;
+  end;
+end;
+
+procedure TWakaTimeFormNotifier.AfterSave;
+begin
+end;
+
+procedure TWakaTimeFormNotifier.BeforeSave;
+begin
+end;
+
+procedure TWakaTimeFormNotifier.Destroyed;
+var
+  FormEditor: IOTAFormEditor;
+  Idx: Integer;
+begin
+  if FDestroyed then
+    Exit;
+  FDestroyed := True;
+
+  FormEditor := FFormEditor;
+  Idx := FIndex;
+  FFormEditor := nil;
+  FIndex := -1;
+
+  if Assigned(FormNotifiers) then
+    FormNotifiers.RemoveInterface(Self);
+
+  if Assigned(FormEditor) and (Idx >= 0) then
+  begin
+    try
+      FormEditor.RemoveNotifier(Idx);
+    except
+      // Ignore errors during shutdown
+    end;
+  end;
+end;
+
+procedure TWakaTimeFormNotifier.Modified;
+begin
+  SendDesignHeartbeat;
+end;
+
+procedure TWakaTimeFormNotifier.FormActivated;
+begin
+  SendDesignHeartbeat;
+end;
+
+procedure TWakaTimeFormNotifier.FormSaving;
+begin
+  SendDesignHeartbeat;
+end;
+
+procedure TWakaTimeFormNotifier.ComponentRenamed(ComponentHandle: TOTAHandle;
+  const OldName, NewName: string);
+begin
+  SendDesignHeartbeat;
 end;
 
 procedure TIDENotifier.AfterCompile(Succeeded: Boolean);
@@ -505,7 +726,7 @@ begin
 
     EditBuffer := EditorServices.TopBuffer;
     if Assigned(EditBuffer) and Supports(EditBuffer, IOTASourceEditor, SourceEditor) then
-      SendHeartbeatForSourceEditor(SourceEditor);
+      SendHeartbeatForSourceEditor(SourceEditor, waBuilding);
   except
     // Ignore errors during IDE shutdown
   end;
@@ -518,7 +739,7 @@ var
 begin
   try
     if Assigned(Project) and Supports(Project.CurrentEditor, IOTASourceEditor, SourceEditor) then
-      SendHeartbeatForSourceEditor(SourceEditor);
+      SendHeartbeatForSourceEditor(SourceEditor, waBuilding);
   except
     // Ignore errors during compilation
   end;
@@ -602,8 +823,10 @@ initialization
   WakaTimeHeartbeatSender := TWakaTimeHeartbeatSender.Create;
 
 finalization
+  UninstallDebuggerNotifier;
   RemoveIDENotifier;
   ClearSourceEditorNotifiers;
+  FreeAndNil(FormNotifiers);
   FreeAndNil(SourceEditorNotifiers);
   FreeAndNil(WakaTimeHeartbeatSender);
 

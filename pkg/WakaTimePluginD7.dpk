@@ -34,6 +34,7 @@ contains
   WakaTimeCLIInstaller in '..\src\WakaTimeCLIInstaller.pas',
   WakaTimeCLIInstallerThread in '..\src\WakaTimeCLIInstallerThread.pas',
   WakaTimeCommandBuilder in '..\src\WakaTimeCommandBuilder.pas',
+  WakaTimeDebuggerNotifier in '..\src\WakaTimeDebuggerNotifier.pas',
   WakaTimeHeartbeatSender in '..\src\WakaTimeHeartbeatSender.pas',
   WakaTimeLogger in '..\src\WakaTimeLogger.pas',
   WakaTimeNotifier in '..\src\WakaTimeNotifier.pas',

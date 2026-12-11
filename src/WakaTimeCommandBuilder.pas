@@ -2,10 +2,15 @@ unit WakaTimeCommandBuilder;
 
 interface
 
+type
+  TWakaTimeActivity = (waCoding, waBuilding, waDebugging, waDesigning);
+
 function QuoteWindowsArg(const Arg: string): string;
 function BuildPluginUserAgent(const DelphiVersion, PluginVersion, Personality: string): string;
+function ActivityToCategory(Activity: TWakaTimeActivity): string;
 function BuildHeartbeatCommandLine(const FileName, ProjectName, PluginUserAgent: string;
-  TotalLines: Integer; IsWrite: Boolean): string;
+  TotalLines: Integer; IsWrite: Boolean; const Category: string = '';
+  LineNo: Integer = 0; CursorPos: Integer = 0): string;
 
 implementation
 
@@ -47,8 +52,20 @@ begin
     Result := 'delphi/' + DelphiVersion + ' delphi-wakatime/' + PluginVersion;
 end;
 
+function ActivityToCategory(Activity: TWakaTimeActivity): string;
+begin
+  case Activity of
+    waBuilding:  Result := 'building';
+    waDebugging: Result := 'debugging';
+    waDesigning: Result := 'designing';
+  else
+    Result := '';
+  end;
+end;
+
 function BuildHeartbeatCommandLine(const FileName, ProjectName, PluginUserAgent: string;
-  TotalLines: Integer; IsWrite: Boolean): string;
+  TotalLines: Integer; IsWrite: Boolean; const Category: string = '';
+  LineNo: Integer = 0; CursorPos: Integer = 0): string;
 begin
   Result := '--entity ' + QuoteWindowsArg(FileName) +
     ' --lines-in-file ' + IntToStr(TotalLines);
@@ -60,6 +77,15 @@ begin
 
   if IsWrite then
     Result := Result + ' --write';
+
+  if Category <> '' then
+    Result := Result + ' --category ' + QuoteWindowsArg(Category);
+
+  if LineNo > 0 then
+    Result := Result + ' --lineno ' + IntToStr(LineNo);
+
+  if CursorPos > 0 then
+    Result := Result + ' --cursorpos ' + IntToStr(CursorPos);
 end;
 
 end.
