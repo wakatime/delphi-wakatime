@@ -4,6 +4,8 @@ interface
 
 uses WakaTimeCLIInstaller, WakaTimeCLIInstallerThread;
 
+const
+  PluginVersion = '1.4.0';
 
 type
   TWakaTimeSettings = class
@@ -13,6 +15,8 @@ type
     FPluginLogFileName: string;
     FCLIPath: string;
     FUserProfilePath: string;
+    FWakaHomePath: string;
+    FConfigFilePath: string;
     FIDEPersonality: string;
     FWakaTimeInstaller: TWakaTimeCLIInstallerThread;
   private
@@ -22,6 +26,7 @@ type
     constructor Create;
     destructor Destroy; override;
 
+    procedure EnsureCLIInstalled;
     procedure Load;
     procedure Save;
 
@@ -32,9 +37,12 @@ type
     property CLIPath: string read FCLIPath;
     property CLIInstalled: Boolean read GetCLIInstalled;
     property IDEPersonality: string read FIDEPersonality;
+    property WakaHomePath: string read FWakaHomePath;
+    property ConfigFilePath: string read FConfigFilePath;
   end;
 
 function IsCppBuilderFileOrPersonality(const FileName, Personality: string): Boolean;
+function ResolveWakaTimeHomePath(const EnvHome, UserProfile: string): string;
 
 function WakaSettings(AutoLoad: Boolean = True): TWakaTimeSettings;
 
@@ -148,11 +156,26 @@ const
   {$IFEND}
 
 
+function ResolveWakaTimeHomePath(const EnvHome, UserProfile: string): string;
+begin
+  if Trim(EnvHome) <> '' then
+    Result := ExcludeTrailingPathDelimiter(Trim(EnvHome))
+  else
+    Result := ExcludeTrailingPathDelimiter(UserProfile);
+end;
+
+procedure TWakaTimeSettings.EnsureCLIInstalled;
+begin
+  if not Assigned(FWakaTimeInstaller) then
+    FWakaTimeInstaller := TWakaTimeCLIInstallerThread.Create(FCLIPath);
+end;
+
 constructor TWakaTimeSettings.Create;
 begin
   FUserProfilePath := GetEnvironmentVariable('USERPROFILE');
-  FCLIPath := FUserProfilePath + '\.wakatime\';
-  FWakaTimeInstaller := TWakaTimeCLIInstallerThread.Create(FCLIPath);
+  FWakaHomePath := ResolveWakaTimeHomePath(GetEnvironmentVariable('WAKATIME_HOME'), FUserProfilePath);
+  FConfigFilePath := FWakaHomePath + WakaTimeConfigFile;
+  FCLIPath := FWakaHomePath + '\.wakatime\';
   DetermineIDEPersonality;
 end;
 
@@ -181,7 +204,8 @@ const
 var
   I: Integer;
 begin
-  Result := Pos('cppbuilder', LowerCase(Personality)) > 0;
+  Result := (Pos('c++builder', LowerCase(Personality)) > 0) or
+    (Pos('cppbuilder', LowerCase(Personality)) > 0);
   if Result then
     Exit;
 
@@ -208,7 +232,7 @@ procedure TWakaTimeSettings.Load;
 var
   IniFile: TIniFile;
 begin
-  IniFile := TIniFile.Create(FUserProfilePath + WakaTimeConfigFile);
+  IniFile := TIniFile.Create(FConfigFilePath);
   try
     FApiKey := IniFile.ReadString('settings', 'api_key', '');
     FDebug  := StrToBool(IniFile.ReadString('settings', 'debug', 'False'));
@@ -222,7 +246,7 @@ procedure TWakaTimeSettings.Save;
 var
   IniFile: TIniFile;
 begin
-  IniFile := TIniFile.Create(FUserProfilePath + WakaTimeConfigFile);
+  IniFile := TIniFile.Create(FConfigFilePath);
   try
     IniFile.WriteString('settings', 'api_key', FApiKey);
     IniFile.WriteString('settings', 'debug', BoolToStr(FDebug, True));

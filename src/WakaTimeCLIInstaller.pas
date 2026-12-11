@@ -3,7 +3,7 @@ unit WakaTimeCLIInstaller;
 interface
 
 uses
-  Classes, SysUtils, Windows, Forms, WakaTimeLogger;
+  Classes, Windows, SysUtils, WakaTimeLogger;
 
 type
   TWakaTimeCLIInstaller = class
@@ -12,21 +12,68 @@ type
     function GetOsArchitecture: string;
     function GetCLIDownloadURL: string;
     procedure DownloadFile(const AUrl, AOutputFile: string);
-    procedure UnzipFile(const AZipFile, AOutputDir: string);
-    function RunAndWait(const ACmd: string): string;
     function IsCliLatest: Boolean;
-    procedure RenameCLIExecutable;
+    function IsUpdateCheckDue: Boolean;
+    procedure RecordUpdateCheck;
+    procedure BackupCLI;
+    procedure RestoreCLI;
+    procedure RemoveCLIBackup;
+    procedure MoveExtractedFiles(const ASourceDir, ADestDir: string);
   public
     constructor Create(const CLIPath: string);
     procedure Install;
+    procedure UnzipFile(const AZipFile, AOutputDir: string);
+    function RunAndWait(const ACmd: string): string;
+    property CLIPath: string read FCLIPath;
   end;
+
+function DetectWindowsArchitecture: string;
 
 implementation
 
 uses
-  ShellApi;
+  IniFiles, ShellApi, DateUtils;
 
 {$I DelphiVersions.inc}
+
+const
+  UpdateCheckIntervalSeconds = 4 * 60 * 60; // 4 hours, matching official plugins
+
+function DetectWindowsArchitecture: string;
+type
+  TIsWow64ProcessFunc = function(hProcess: THandle; out Wow64Process: BOOL): BOOL; stdcall;
+var
+  KernelHandle: THandle;
+  IsWow64Proc: TIsWow64ProcessFunc;
+  IsWow64: BOOL;
+  ArchEnv: string;
+begin
+  Result := '386';
+
+  KernelHandle := GetModuleHandle('kernel32.dll');
+  if KernelHandle <> 0 then
+  begin
+    IsWow64Proc := GetProcAddress(KernelHandle, 'IsWow64Process');
+    if Assigned(IsWow64Proc) then
+    begin
+      IsWow64 := False;
+      if IsWow64Proc(GetCurrentProcess, IsWow64) and IsWow64 then
+      begin
+        Result := 'amd64';
+        Exit;
+      end;
+    end;
+  end;
+
+  ArchEnv := GetEnvironmentVariable('PROCESSOR_ARCHITEW6432');
+  if ArchEnv = '' then
+    ArchEnv := GetEnvironmentVariable('PROCESSOR_ARCHITECTURE');
+
+  if SameText(ArchEnv, 'AMD64') then
+    Result := 'amd64'
+  else if SameText(ArchEnv, 'ARM64') then
+    Result := 'arm64';
+end;
 
 constructor TWakaTimeCLIInstaller.Create(const CLIPath: string);
 begin
@@ -38,30 +85,106 @@ begin
 end;
 
 function TWakaTimeCLIInstaller.GetOsArchitecture: string;
-var
-  PowerShellCmd: string;
 begin
-  TWakaTimeLogger.LogInstall('Getting OS Architecture');
-  PowerShellCmd := 'powershell.exe -noprofile -command "& { if ((Get-WmiObject win32_operatingsystem | select osarchitecture).osarchitecture -eq ''64-bit'') { Write-Output ''amd64'' } else { Write-Output ''386'' } }"';
-  Result := RunAndWait(PowerShellCmd);
-  TWakaTimeLogger.LogInstall('Finish getting OS Architecture');
+  Result := DetectWindowsArchitecture;
 end;
 
-procedure TWakaTimeCLIInstaller.RenameCLIExecutable;
+procedure TWakaTimeCLIInstaller.BackupCLI;
 var
-  OldName: string;
-  NewName: string;
+  CLIFile, BackupFile: string;
 begin
-  TWakaTimeLogger.LogInstall('Renaming CLI executable');
-  OldName := FCLIPath + 'wakatime-cli-windows-' + GetOsArchitecture + '.exe';
-  NewName := FCLIPath + 'wakatime-cli.exe';
-  if RenameFile(OldName, NewName) then
-    TWakaTimeLogger.LogInstall('Successfully renamed the file')
-  else
-    TWakaTimeLogger.LogInstall('Failed to rename the file');
-  TWakaTimeLogger.LogInstall('Finished renaming CLI executable');
+  CLIFile := FCLIPath + 'wakatime-cli.exe';
+  BackupFile := FCLIPath + 'wakatime-cli.exe.backup';
+  if FileExists(BackupFile) then
+    DeleteFile(BackupFile);
+  if FileExists(CLIFile) then
+    RenameFile(CLIFile, BackupFile);
 end;
 
+procedure TWakaTimeCLIInstaller.RestoreCLI;
+var
+  CLIFile, BackupFile: string;
+begin
+  CLIFile := FCLIPath + 'wakatime-cli.exe';
+  BackupFile := FCLIPath + 'wakatime-cli.exe.backup';
+  if FileExists(CLIFile) then
+    DeleteFile(CLIFile);
+  if FileExists(BackupFile) then
+    RenameFile(BackupFile, CLIFile);
+end;
+
+procedure TWakaTimeCLIInstaller.RemoveCLIBackup;
+var
+  BackupFile: string;
+begin
+  BackupFile := FCLIPath + 'wakatime-cli.exe.backup';
+  if FileExists(BackupFile) then
+    DeleteFile(BackupFile);
+end;
+
+procedure TWakaTimeCLIInstaller.MoveExtractedFiles(const ASourceDir, ADestDir: string);
+var
+  SearchRec: TSearchRec;
+  SrcFile, DstFile: string;
+begin
+  if FindFirst(IncludeTrailingPathDelimiter(ASourceDir) + '*.*', faAnyFile, SearchRec) = 0 then
+  try
+    repeat
+      if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') and ((SearchRec.Attr and faDirectory) = 0) then
+      begin
+        SrcFile := IncludeTrailingPathDelimiter(ASourceDir) + SearchRec.Name;
+        DstFile := IncludeTrailingPathDelimiter(ADestDir) + SearchRec.Name;
+        if not MoveFileEx(PChar(SrcFile), PChar(DstFile), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+          raise Exception.CreateFmt('Failed to replace %s (error %d)', [DstFile, GetLastError]);
+      end;
+    until FindNext(SearchRec) <> 0;
+  finally
+    FindClose(SearchRec);
+  end;
+end;
+
+procedure TWakaTimeCLIInstaller.UnzipFile(const AZipFile, AOutputDir: string);
+var
+  PowerShellCmd, TempDir, ExtractedCLI, TargetCLI: string;
+begin
+  TWakaTimeLogger.LogInstall('Unziping wakatime');
+  TempDir := IncludeTrailingPathDelimiter(AOutputDir) + 'extract-tmp';
+  if DirectoryExists(TempDir) then
+    RemoveDir(TempDir);
+
+  PowerShellCmd := 'powershell.exe -noprofile -command "& { Add-Type -A ''System.IO.Compression.FileSystem''; ' +
+    '[IO.Compression.ZipFile]::ExtractToDirectory(''' + AZipFile + ''', ''' + TempDir + ''') }"';
+  RunAndWait(PowerShellCmd);
+
+  if FileExists(TempDir + '\wakatime-cli-windows-' + GetOsArchitecture + '.exe') or
+     FileExists(TempDir + '\wakatime-cli.exe') then
+  begin
+    BackupCLI;
+    try
+      MoveExtractedFiles(TempDir, AOutputDir);
+
+      ExtractedCLI := IncludeTrailingPathDelimiter(AOutputDir) + 'wakatime-cli-windows-' + GetOsArchitecture + '.exe';
+      TargetCLI := IncludeTrailingPathDelimiter(AOutputDir) + 'wakatime-cli.exe';
+      if FileExists(ExtractedCLI) then
+        if not MoveFileEx(PChar(ExtractedCLI), PChar(TargetCLI), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+          raise Exception.CreateFmt('Failed to rename CLI executable (error %d)', [GetLastError]);
+
+      if not FileExists(TargetCLI) then
+        raise Exception.Create('wakatime-cli executable not found after extraction');
+
+      RemoveCLIBackup;
+    except
+      RestoreCLI;
+      raise;
+    end;
+  end;
+
+  if FileExists(AZipFile) then
+    DeleteFile(AZipFile);
+  if DirectoryExists(TempDir) then
+    RemoveDir(TempDir);
+  TWakaTimeLogger.LogInstall('Unziping wakatime finished');
+end;
 
 procedure TWakaTimeCLIInstaller.Install;
 var
@@ -74,13 +197,41 @@ begin
   if not IsCliLatest then
   begin
     DownloadFile(GetCLIDownloadURL, ZipFile);
-    UnzipFile(ZipFile, FCLIPath);
-    RenameCLIExecutable;
+    if FileExists(ZipFile) then
+    begin
+      UnzipFile(ZipFile, FCLIPath);
+      RecordUpdateCheck;
+    end;
   end;
 
   TWakaTimeLogger.LogInstall('Install ended');
 end;
 
+function TWakaTimeCLIInstaller.IsUpdateCheckDue: Boolean;
+var
+  IniFile: TIniFile;
+  LastCheck: Int64;
+begin
+  IniFile := TIniFile.Create(FCLIPath + 'wakatime-internal.cfg');
+  try
+    LastCheck := StrToInt64Def(IniFile.ReadString('internal', 'cli_version_last_accessed', '0'), 0);
+    Result := (Now - UnixToDateTime(LastCheck)) * 86400 > UpdateCheckIntervalSeconds;
+  finally
+    IniFile.Free;
+  end;
+end;
+
+procedure TWakaTimeCLIInstaller.RecordUpdateCheck;
+var
+  IniFile: TIniFile;
+begin
+  IniFile := TIniFile.Create(FCLIPath + 'wakatime-internal.cfg');
+  try
+    IniFile.WriteString('internal', 'cli_version_last_accessed', IntToStr(DateTimeToUnix(Now)));
+  finally
+    IniFile.Free;
+  end;
+end;
 
 function TWakaTimeCLIInstaller.IsCliLatest: Boolean;
 var
@@ -88,16 +239,23 @@ var
 begin
   TWakaTimeLogger.LogInstall('Checking wakatime version');
 
-  WakaTimeCLI := FCLIPath+'wakatime-cli.exe';
+  WakaTimeCLI := FCLIPath + 'wakatime-cli.exe';
 
-  TWakaTimeLogger.LogInstall('WakaTimeCLI: '+WakaTimeCLI);
+  TWakaTimeLogger.LogInstall('WakaTimeCLI: ' + WakaTimeCLI);
 
   if not FileExists(WakaTimeCLI) then
-    begin
-      TWakaTimeLogger.LogInstall('Checking wakatime version finished, no cli installed yet');
-      Result := False;
-      Exit;
-    end;
+  begin
+    TWakaTimeLogger.LogInstall('Checking wakatime version finished, no cli installed yet');
+    Result := False;
+    Exit;
+  end;
+
+  if not IsUpdateCheckDue then
+  begin
+    TWakaTimeLogger.LogInstall('Skipping CLI update check (checked recently)');
+    Result := True;
+    Exit;
+  end;
 
   // Get installed version
   PowerShellCmd := Format('powershell.exe -noprofile -command "& { %swakatime-cli --version }"', [FCLIPath]);
@@ -105,22 +263,23 @@ begin
 
   // Get latest version
   PowerShellCmd := 'powershell.exe -noprofile -command "& { ' +
-    '(Invoke-WebRequest -Uri https://api.github.com/repos/wakatime/wakatime-cli/releases/latest ' +
-    '| ConvertFrom-Json).tag_name }"';
+    '(Invoke-WebRequest -UseBasicParsing -Uri https://api.github.com/repos/wakatime/wakatime-cli/releases/latest ' +
+    '-Headers @{ ''User-Agent'' = ''delphi-wakatime'' }).Content | ConvertFrom-Json | Select-Object -ExpandProperty tag_name }"';
   LatestVersion := RunAndWait(PowerShellCmd);
 
-  if LatestVersion = '' then
-   begin
-     TWakaTimeLogger.LogInstall('Failed to get latest version.');
-     Result := True;
-     Exit;
-   end;
+  RecordUpdateCheck;
 
-  Result := InstalledVersion = LatestVersion;
+  if LatestVersion = '' then
+  begin
+    TWakaTimeLogger.LogInstall('Failed to get latest version.');
+    Result := True;
+    Exit;
+  end;
+
+  Result := SameText(InstalledVersion, LatestVersion);
 
   TWakaTimeLogger.LogInstall('Checking wakatime version finished');
 end;
-
 
 function TWakaTimeCLIInstaller.GetCLIDownloadURL: string;
 begin
@@ -133,158 +292,92 @@ var
   PowerShellCmd: string;
 begin
   TWakaTimeLogger.LogInstall('Downloading wakatime');
-  PowerShellCmd := 'powershell.exe -noprofile -command "& { Invoke-WebRequest -Uri ''' +
+  if FileExists(AOutputFile) then
+    DeleteFile(AOutputFile);
+  PowerShellCmd := 'powershell.exe -noprofile -command "& { Invoke-WebRequest -UseBasicParsing -Uri ''' +
     AUrl + ''' -OutFile ''' + AOutputFile + ''' }"';
   RunAndWait(PowerShellCmd);
   TWakaTimeLogger.LogInstall('Downloading wakatime finished');
 end;
 
-procedure TWakaTimeCLIInstaller.UnzipFile(const AZipFile, AOutputDir: string);
-var
-  PowerShellCmd: string;
-begin
-  TWakaTimeLogger.LogInstall('Unziping wakatime');
-  PowerShellCmd := 'powershell.exe -noprofile -command "& { Add-Type -A ''System.IO.Compression.FileSystem''; ' +
-    '[IO.Compression.ZipFile]::ExtractToDirectory(''' + AZipFile + ''', ''' + AOutputDir + ''') }"';
-  RunAndWait(PowerShellCmd);
-  TWakaTimeLogger.LogInstall('Unziping wakatime finished');
-end;
-
 {$IFDEF DELPHI_7}
 function TWakaTimeCLIInstaller.RunAndWait(const ACmd: String): AnsiString;
-var
-  Security: TSecurityAttributes;
-  ReadPipe, WritePipe: THandle;
-  Start: TStartupInfo;
-  ProcessInfo: TProcessInformation;
-  Buffer: array[0..255] of AnsiChar;
-  BytesRead: DWORD;
-  Apprunning: DWORD;
-  CmdLine: String;
-  StrBuffer: String;
-begin
-  TWakaTimeLogger.LogInstall('Creating process: '+ ACmd);
-
-  Security.nLength := SizeOf(TSecurityAttributes);
-  Security.bInheritHandle := True;
-  Security.lpSecurityDescriptor := nil;
-
-  if CreatePipe(ReadPipe, WritePipe, @Security, 0) then
-  begin
-    FillChar(Start, SizeOf(Start), #0);
-    Start.cb := SizeOf(Start);
-    Start.hStdOutput := WritePipe;
-    Start.hStdError := WritePipe;
-    Start.dwFlags := STARTF_USESHOWWINDOW or STARTF_USESTDHANDLES;
-    Start.wShowWindow := SW_HIDE;
-
-    CmdLine := ACmd; // Copy command into non-const string
-
-    if CreateProcess(nil, PAnsiChar(CmdLine), @Security, @Security, True,
-      NORMAL_PRIORITY_CLASS, nil, nil, Start, ProcessInfo) then
-    begin
-      repeat
-        Apprunning := WaitForSingleObject(ProcessInfo.hProcess, 100);
-        TWakaTimeLogger.LogInstall('Waiting process...');
-        Application.ProcessMessages;
-      until (Apprunning <> WAIT_TIMEOUT);
-
-      repeat
-        TWakaTimeLogger.LogInstall('Reading result');
-        BytesRead := 0;
-        if PeekNamedPipe(ReadPipe, nil, 0, nil, @BytesRead, nil) then
-        begin
-          if BytesRead > 0 then
-          begin
-            ReadFile(ReadPipe, Buffer, SizeOf(Buffer), BytesRead, nil);
-            Buffer[BytesRead] := #0;
-            StrBuffer := AnsiString(Buffer);
-            Result := Result + StrBuffer;
-          end;
-        end;
-      until (BytesRead < SizeOf(Buffer)) or (BytesRead = 0);
-    end;
-  end;
-
-  TWakaTimeLogger.LogInstall('Cleaning up process...');
-
-  CloseHandle(ProcessInfo.hProcess);
-  CloseHandle(ProcessInfo.hThread);
-  CloseHandle(ReadPipe);
-  CloseHandle(WritePipe);
-
-  Result := Trim(Result);
-
-  TWakaTimeLogger.LogInstall('Create process finished with result: '+ Result);
-end;
 {$ELSE}
-
 function TWakaTimeCLIInstaller.RunAndWait(const ACmd: string): string;
+{$ENDIF}
 var
   Security: TSecurityAttributes;
   ReadPipe, WritePipe: THandle;
   Start: TStartupInfo;
   ProcessInfo: TProcessInformation;
-  Buffer: array[0..255] of AnsiChar;
+  Buffer: array[0..4095] of AnsiChar;
   BytesRead: DWORD;
-  Apprunning: DWORD;
   CmdLine: string;
   StrBuffer: AnsiString;
 begin
-  TWakaTimeLogger.LogInstall('Creating process: '+ ACmd);
+  TWakaTimeLogger.LogInstall('Creating process: ' + ACmd);
+  Result := '';
+  ReadPipe := 0;
+  WritePipe := 0;
 
   Security.nLength := SizeOf(TSecurityAttributes);
   Security.bInheritHandle := True;
   Security.lpSecurityDescriptor := nil;
 
-  if CreatePipe(ReadPipe, WritePipe, @Security, 0) then
-  begin
-    FillChar(Start, SizeOf(Start), #0);
-    Start.cb := SizeOf(Start);
-    Start.hStdOutput := WritePipe;
-    Start.hStdError := WritePipe;
-    Start.dwFlags := STARTF_USESHOWWINDOW or STARTF_USESTDHANDLES;
-    Start.wShowWindow := SW_HIDE;
-
-    CmdLine := ACmd; // Copy command into non-const string
-
-    if CreateProcess(nil, PChar(WideString(CmdLine)), @Security, @Security, True,
-      NORMAL_PRIORITY_CLASS, nil, nil, Start, ProcessInfo) then
+  try
+    if CreatePipe(ReadPipe, WritePipe, @Security, 0) then
     begin
-      repeat
-        Apprunning := WaitForSingleObject(ProcessInfo.hProcess, INFINITE);
-        TWakaTimeLogger.LogInstall('Waiting process...');
-        Application.ProcessMessages;
-      until (Apprunning <> WAIT_TIMEOUT);
+      // Prevent the read handle from being inherited by the child process
+      SetHandleInformation(ReadPipe, HANDLE_FLAG_INHERIT, 0);
 
-      repeat
-        TWakaTimeLogger.LogInstall('Reading result');
-        BytesRead := 0;
-        if PeekNamedPipe(ReadPipe, nil, 0, nil, @BytesRead, nil) then
-        begin
-          if BytesRead > 0 then
-          begin
-            ReadFile(ReadPipe, Buffer, SizeOf(Buffer), BytesRead, nil);
-            Buffer[BytesRead] := #0;
-            StrBuffer := AnsiString(Buffer);
-            Result := Result + String(StrBuffer);
-          end;
-        end;
-      until (BytesRead < SizeOf(Buffer)) or (BytesRead = 0);
+      ZeroMemory(@Start, SizeOf(Start));
+      Start.cb := SizeOf(Start);
+      Start.dwFlags := STARTF_USESHOWWINDOW or STARTF_USESTDHANDLES;
+      Start.wShowWindow := SW_HIDE;
+      Start.hStdOutput := WritePipe;
+      Start.hStdError := WritePipe;
+
+      CmdLine := ACmd; // Copy command into non-const string
+      UniqueString(CmdLine); // CreateProcessW modifies lpCommandLine in-place; ensure it is writable
+
+      if CreateProcess(nil, PChar(CmdLine), @Security, @Security, True,
+        CREATE_NO_WINDOW, nil, nil, Start, ProcessInfo) then
+      try
+        // Close our copy of the write end so ReadFile sees EOF when child exits.
+        // Blocking ReadFile drains stdout/stderr continuously (no 4KB pipe deadlock).
+        CloseHandle(WritePipe);
+        WritePipe := 0;
+
+        repeat
+          BytesRead := 0;
+          if not ReadFile(ReadPipe, Buffer, SizeOf(Buffer), BytesRead, nil) then
+            Break;
+          if BytesRead = 0 then
+            Break;
+          SetString(StrBuffer, PAnsiChar(@Buffer[0]), BytesRead);
+          {$IFDEF DELPHI_7}
+          Result := Result + StrBuffer;
+          {$ELSE}
+          Result := Result + String(StrBuffer);
+          {$ENDIF}
+        until False;
+
+        WaitForSingleObject(ProcessInfo.hProcess, INFINITE);
+      finally
+        CloseHandle(ProcessInfo.hProcess);
+        CloseHandle(ProcessInfo.hThread);
+      end;
     end;
+  finally
+    if ReadPipe <> 0 then
+      CloseHandle(ReadPipe);
+    if WritePipe <> 0 then
+      CloseHandle(WritePipe);
   end;
-
-  TWakaTimeLogger.LogInstall('Cleaning up process...');
-
-  CloseHandle(ProcessInfo.hProcess);
-  CloseHandle(ProcessInfo.hThread);
-  CloseHandle(ReadPipe);
-  CloseHandle(WritePipe);
 
   Result := Trim(Result);
 
-  TWakaTimeLogger.LogInstall('Create process finished with result: '+ Result);
+  TWakaTimeLogger.LogInstall('Create process finished with result: ' + Result);
 end;
-{$ENDIF}
 
 end.
