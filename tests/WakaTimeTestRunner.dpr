@@ -11,6 +11,7 @@ uses
   TestWakaTimeCLIInstaller in 'TestWakaTimeCLIInstaller.pas',
   TestWakaTimeHeartbeatSender in 'TestWakaTimeHeartbeatSender.pas',
   TestWakaTimeTodayStats in 'TestWakaTimeTodayStats.pas',
+  TestWakaSettingsForm in 'TestWakaSettingsForm.pas',
   TestWakaTimeNotifier in 'TestWakaTimeNotifier.pas';
 
 var

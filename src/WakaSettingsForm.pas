@@ -38,6 +38,9 @@ type
 var
   WakaTimeSettingsForm: TWakaTimeSettingsForm;
 
+function IsToolsMenuCaption(const ACaption: string): Boolean;
+function FindToolsMenuInItems(RootItem: TMenuItem): TMenuItem;
+function GetIDEToolsMenu: TMenuItem;
 procedure Register;
 
 implementation
@@ -51,44 +54,108 @@ var
 
 {$R *.dfm}
 
+function StripMenuAccelerator(const ACaption: string): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 1 to Length(ACaption) do
+  begin
+    if ACaption[I] = '&' then
+      Continue;
+    Result := Result + ACaption[I];
+  end;
+  Result := Trim(Result);
+end;
+
+function IsToolsMenuCaption(const ACaption: string): Boolean;
+const
+  LocalizedToolsCaptions: array[0..11] of string = (
+    'Tools', 'Ferramentas', 'Extras', 'Outils', 'Herramientas',
+    'Strumenti', 'Hulpmiddelen', 'Инструменты', 'ツール', '工具', '도구', 'Zütem'
+  );
+var
+  CleanCaption: string;
+  I: Integer;
+begin
+  CleanCaption := StripMenuAccelerator(ACaption);
+  for I := Low(LocalizedToolsCaptions) to High(LocalizedToolsCaptions) do
+    if SameText(CleanCaption, LocalizedToolsCaptions[I]) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  Result := False;
+end;
+
+function FindToolsMenuInItems(RootItem: TMenuItem): TMenuItem;
+var
+  Item: TMenuItem;
+  I: Integer;
+begin
+  Result := nil;
+  if not Assigned(RootItem) then
+    Exit;
+
+  // Prefer the locale-independent component Name used by RAD Studio ('ToolsMenu' or 'Tools')
+  for I := 0 to RootItem.Count - 1 do
+  begin
+    Item := RootItem.Items[I];
+    if Assigned(Item) and (SameText(Item.Name, 'ToolsMenu') or SameText(Item.Name, 'Tools')) then
+    begin
+      Result := Item;
+      Exit;
+    end;
+  end;
+
+  // Fallback to localized captions on IDEs where the component name differs
+  for I := 0 to RootItem.Count - 1 do
+  begin
+    Item := RootItem.Items[I];
+    if Assigned(Item) and IsToolsMenuCaption(Item.Caption) then
+    begin
+      Result := Item;
+      Exit;
+    end;
+  end;
+end;
+
+function GetIDEToolsMenu: TMenuItem;
+var
+  MainMenu: TMainMenu;
+begin
+  Result := nil;
+  if not Assigned(BorlandIDEServices) then
+    Exit;
+
+  MainMenu := (BorlandIDEServices as INTAServices).MainMenu;
+  if Assigned(MainMenu) then
+    Result := FindToolsMenuInItems(MainMenu.Items);
+end;
 
 procedure AddWakaTimeMenuItem;
 var
   ToolsMenu: TMenuItem;
 begin
-  // Find the Tools menu.
-  ToolsMenu := (BorlandIDEServices as INTAServices).MainMenu.Items.Find('Tools');
+  if Assigned(WakaTimeMenuItem) then
+    Exit;
 
-  // Create the WakaTime menu item.
-  WakaTimeMenuItem := TWakaTimeMenu.Create(ToolsMenu);
-
-  // Add the WakaTime menu item to the Tools menu.
-  ToolsMenu.Add(WakaTimeMenuItem);
+  ToolsMenu := GetIDEToolsMenu;
+  if Assigned(ToolsMenu) then
+  begin
+    WakaTimeMenuItem := TWakaTimeMenu.Create(ToolsMenu);
+    ToolsMenu.Add(WakaTimeMenuItem);
+  end;
 end;
 
 procedure Register;
 begin
   if MenuCreationTimer = nil then
-   begin
+  begin
     MenuCreationTimer := TWakaTimeTimer.Create(nil);
     TWakaTimeLogger.Log('WakaTimeTimer Created');
-   end;
+  end;
 end;
-
-
-//procedure Register;
-//var
-//  ToolsMenu: TMenuItem;
-//begin
-//  // Find the Tools menu.
-//  ToolsMenu := (BorlandIDEServices as INTAServices).MainMenu.Items.Find('Tools');
-//
-//  // Create the WakaTime menu item.
-//  WakaTimeMenuItem := TWakaTimeMenu.Create(ToolsMenu);
-//
-//  // Add the WakaTime menu item to the Tools menu.
-//  ToolsMenu.Add(WakaTimeMenuItem);
-//end;
 
 { TWakaTimeMenu }
 
@@ -156,9 +223,10 @@ var
 begin
   if Assigned(WakaTimeMenuItem) then
   begin
-    ToolsMenu := (BorlandIDEServices as INTAServices).MainMenu.Items.Find('Tools');
-    ToolsMenu.Remove(WakaTimeMenuItem);
-    WakaTimeMenuItem.Free;
+    ToolsMenu := GetIDEToolsMenu;
+    if Assigned(ToolsMenu) then
+      ToolsMenu.Remove(WakaTimeMenuItem);
+    FreeAndNil(WakaTimeMenuItem);
   end;
 end;
 
@@ -178,19 +246,18 @@ begin
   // Disable the timer.
   MenuCreationTimer.Enabled := False;
 
-  // Find the Tools menu.
-  ToolsMenu := (BorlandIDEServices as INTAServices).MainMenu.Items.Find('Tools');
+  ToolsMenu := GetIDEToolsMenu;
 
   if Assigned(ToolsMenu) then
-   AddWakaTimeMenuItem
+    AddWakaTimeMenuItem
   else
-   MenuCreationTimer.Enabled := True;
+    MenuCreationTimer.Enabled := True;
 end;
 
 initialization
 
 finalization
+  FreeAndNil(MenuCreationTimer);
   RemoveWakaTimeMenuItem;
-
 
 end.
