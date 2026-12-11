@@ -3,7 +3,7 @@ object WakaTimeSettingsForm: TWakaTimeSettingsForm
   Top = 251
   BorderStyle = bsDialog
   Caption = 'WakaTime Settings'
-  ClientHeight = 143
+  ClientHeight = 175
   ClientWidth = 380
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
@@ -20,9 +20,18 @@ object WakaTimeSettingsForm: TWakaTimeSettingsForm
     Height = 13
     Caption = 'API Key'
   end
+  object LabelToday: TLabel
+    Left = 16
+    Top = 96
+    Width = 345
+    Height = 24
+    AutoSize = False
+    WordWrap = True
+    Caption = 'Today: loading coding activity...'
+  end
   object ButtonOk: TBitBtn
     Left = 288
-    Top = 96
+    Top = 128
     Width = 75
     Height = 25
     Kind = bkOK
@@ -31,7 +40,7 @@ object WakaTimeSettingsForm: TWakaTimeSettingsForm
   end
   object ButtonCancel: TBitBtn
     Left = 208
-    Top = 96
+    Top = 128
     Width = 75
     Height = 25
     Kind = bkCancel

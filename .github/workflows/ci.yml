@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    name: Validate scripts and installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check PowerShell syntax
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Recurse -Include *.ps1 | Where-Object { $_.FullName -notmatch '\\tests\\bin\\' }
+          foreach ($f in $files) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+            if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }
+          }
+          Write-Host "PowerShell syntax OK ($($files.Count) files)"
+
+      - name: Compile Inno Setup installer (placeholder check)
+        shell: pwsh
+        run: |
+          if (Get-Command iscc -ErrorAction SilentlyContinue) {
+            New-Item -ItemType Directory -Force -Path dist\1.6.0 | Out-Null
+            iscc installer\WakaTimePlugin.iss
+          } else {
+            Write-Host "Inno Setup (iscc) not preinstalled; skipping installer compile."
+          }
+
+  delphi-tests:
+    name: Build packages and run DUnit + E2E tests
+    runs-on: [self-hosted, windows, delphi]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run DUnit unit tests
+        shell: pwsh
+        run: ./tests/run-tests.ps1
+
+      - name: Run E2E heartbeat tests
+        shell: pwsh
+        run: ./tests/e2e-wakatime.ps1
+
+      - name: Build release packages (Win32 / Win64)
+        shell: pwsh
+        run: ./scripts/build-packages.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wakatime-delphi-bpls
+          path: dist/
