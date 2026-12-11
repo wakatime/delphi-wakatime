@@ -33,6 +33,7 @@ contains
   WakaSettingsForm in '..\src\WakaSettingsForm.pas' {WakaTimeSettingsForm},
   WakaTimeCLIInstaller in '..\src\WakaTimeCLIInstaller.pas',
   WakaTimeCLIInstallerThread in '..\src\WakaTimeCLIInstallerThread.pas',
+  WakaTimeCommandBuilder in '..\src\WakaTimeCommandBuilder.pas',
   WakaTimeHeartbeatSender in '..\src\WakaTimeHeartbeatSender.pas',
   WakaTimeLogger in '..\src\WakaTimeLogger.pas',
   WakaTimeNotifier in '..\src\WakaTimeNotifier.pas',

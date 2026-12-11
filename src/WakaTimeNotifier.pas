@@ -11,6 +11,7 @@ type
     function GetFileName: string;
     function HasView(const View: IOTAEditView): Boolean;
     procedure Detach;
+    procedure UpdateProjectName(const AProjectName: string);
     procedure SendHeartbeatForEditor(const SourceEditor: IOTASourceEditor);
   end;
 
@@ -45,6 +46,7 @@ type
     function GetFileName: string;
     function HasView(const View: IOTAEditView): Boolean;
     procedure Detach;
+    procedure UpdateProjectName(const AProjectName: string);
     procedure SendHeartbeatForEditor(const SourceEditor: IOTASourceEditor);
 
     { IOTANotifier }
@@ -284,6 +286,7 @@ var
   I: Integer;
 begin
   SourceEditorNotifiers := TWakaTimeNotifierList.Create;
+  WakaSettings.EnsureCLIInstalled;
 
   // install IDE notifier so that we can install editor notifiers for any newly opened module
   Services := BorlandIDEServices as IOTAServices;
@@ -391,8 +394,9 @@ end;
 procedure TSourceEditorNotifier.Modified;
 begin
   try
+    // Typing is activity, not a file save; only AfterSave sends IsWrite=True
     if Assigned(FEditor) and not FDestroyed then
-      SendHeartbeat(FEditor.FileName, FEditor.GetLinesInBuffer, True);
+      SendHeartbeat(FEditor.FileName, FEditor.GetLinesInBuffer, False);
   except
     // eating
   end;
@@ -427,12 +431,8 @@ end;
 
 procedure TSourceEditorNotifier.BeforeSave;
 begin
-  try
-    if Assigned(FEditor) and not FDestroyed then
-      SendHeartbeat(FEditor.FileName, FEditor.GetLinesInBuffer, True);
-  except
-    // Ignore editor state changes during shutdown
-  end;
+  // Intentionally empty: AfterSave sends the single IsWrite=True heartbeat
+  inherited BeforeSave;
 end;
 
 constructor TSourceEditorNotifier.Create(AEditor: IOTASourceEditor; const
@@ -476,6 +476,11 @@ begin
       Result := True;
       Exit;
     end;
+end;
+
+procedure TSourceEditorNotifier.UpdateProjectName(const AProjectName: string);
+begin
+  FProjectName := AProjectName;
 end;
 
 procedure TSourceEditorNotifier.SendHeartbeatForEditor(const SourceEditor: IOTASourceEditor);
@@ -526,6 +531,10 @@ var
   EditorServices: IOTAEditorServices;
   EditBuffer: IOTAEditBuffer;
   SourceEditor: IOTASourceEditor;
+  Project: IOTAProject;
+  ProjectName: string;
+  Notifier: IWakaTimeSourceEditorNotifier;
+  I: Integer;
 begin
   try
     TWakaTimeLogger.Log('FileNotification called for: ' + FileName);
@@ -534,6 +543,25 @@ begin
     if SameText(ExtractFileExt(FileName), '.bpg') then
     begin
       TWakaTimeLogger.Log('Ignoring .bpg file: ' + FileName);
+      Exit;
+    end;
+
+    // Keep cached project names in sync when the active project or group changes
+    if NotifyCode in [ofnActiveProjectChanged, ofnEndProjectGroupOpen, ofnEndProjectGroupClose] then
+    begin
+      if Assigned(SourceEditorNotifiers) then
+      begin
+        Project := GetActiveProject;
+        if Assigned(Project) then
+          ProjectName := ExtractFileName(Project.FileName)
+        else
+          ProjectName := '';
+        for I := 0 to SourceEditorNotifiers.Count - 1 do
+        begin
+          Notifier := SourceEditorNotifiers[I];
+          Notifier.UpdateProjectName(ProjectName);
+        end;
+      end;
       Exit;
     end;
 

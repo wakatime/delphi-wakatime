@@ -161,6 +161,7 @@
         <DCCReference Include="..\src\WakaTimeCLIInstaller.pas"/>
         <DCCReference Include="..\src\WakaTimeCLIInstallerThread.pas"/>
         <DCCReference Include="..\src\WakaTimeHeartbeatSender.pas"/>
+        <DCCReference Include="..\src\WakaTimeCommandBuilder.pas"/>
         <DCCReference Include="..\src\WakaTimeLogger.pas"/>
         <DCCReference Include="..\src\WakaTimeNotifier.pas"/>
         <DCCReference Include="..\src\WakaTimeSendHeartbeatThread.pas"/>

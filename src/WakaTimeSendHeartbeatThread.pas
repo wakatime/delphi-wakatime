@@ -30,13 +30,11 @@ implementation
 
 uses
   Windows,
-  ShellAPI,
   WakaTimeLogger,
-  StrUtils;
+  WakaTimeCommandBuilder,
+  WakaTimeSettings;
 
 const
-  PluginVersion = '1.73.1'; // Replace with actual plugin version
-
   {$IFDEF DELPHI_13_0_FLORENCE}
   DelphiVersion = '13.0';
   {$ENDIF}
@@ -135,21 +133,14 @@ end;
 
 function TSendHeartbeatThread.GetUserAgent: string;
 begin
-  if SameText(FPersonality, 'cppbuilder') then
-    Result := 'delphi/' + DelphiVersion + ' cppbuilder-wakatime/' + PluginVersion
-  else
-    Result := 'delphi/' + DelphiVersion + ' delphi-wakatime/' + PluginVersion;
+  Result := BuildPluginUserAgent(DelphiVersion, PluginVersion, FPersonality);
 end;
 
 procedure TSendHeartbeatThread.Execute;
 var
-  Commands: TStringList;
   CommandLine, CLIFileName: string;
-  Operation: PChar;
-  FileName: PChar;
-  Parameters: PChar;
-  Directory: PChar;
-  ShowCommand: Integer;
+  StartInfo: TStartupInfo;
+  ProcessInfo: TProcessInformation;
 begin
   if (FAPIKey = '') then
   begin
@@ -157,49 +148,32 @@ begin
     exit;
   end;
 
-  // ShellExecute expects lpFile without surrounding quotes
   CLIFileName := IncludeTrailingPathDelimiter(FCLIPath) + 'wakatime-cli.exe';
+  CommandLine := QuoteWindowsArg(CLIFileName) + ' ' +
+    BuildHeartbeatCommandLine(FFileName, FProjectName, GetUserAgent, FTotalLines, FIsWrite);
+  UniqueString(CommandLine); // CreateProcessW modifies lpCommandLine in-place
 
-  // Prepare the command line
-  Commands := TStringList.Create;
+  TWakaTimeLogger.Log('Running: ' + CLIFileName);
+  TWakaTimeLogger.Log('With commands: ' + CommandLine);
   try
-    Commands.Add('--entity "' + FFileName + '"');
-    Commands.Add('--lines-in-file ' + IntToStr(FTotalLines));
-    Commands.Add('--alternate-project "' + FProjectName + '"');
-    Commands.Add('--plugin "' + GetUserAgent + '"');
+    FillChar(StartInfo, SizeOf(StartInfo), #0);
+    StartInfo.cb := SizeOf(StartInfo);
+    StartInfo.dwFlags := STARTF_USESHOWWINDOW;
+    StartInfo.wShowWindow := SW_HIDE;
 
-    CommandLine := ReplaceStr(Commands.Text, '=', '');
-    CommandLine := ReplaceStr(CommandLine, #13#10, ' ');
-
-    if FIsWrite then
-      CommandLine := CommandLine + ' --write';
-
-    // Set the parameters for ShellExecute
-    Operation := 'open';
-    FileName := PChar(CLIFileName);
-    Parameters := PChar(CommandLine);
-    Directory := nil;
-    ShowCommand := SW_HIDE; // Use SW_SHOW to show the command prompt window
-
-    TWakaTimeLogger.Log('Running: ' + CLIFileName);
-    TWakaTimeLogger.Log('With commands: ' + CommandLine);
-    try
-      // Execute the command
-      if Cardinal(ShellExecute(0, Operation, FileName, Parameters, Directory, ShowCommand)) <= 32 then
-        TWakaTimeLogger.Log('Failed to launch wakatime-cli (error ' +
-          IntToStr(GetLastError) + ').')
-      else
-        TWakaTimeLogger.Log('Command executed.');
-
-    except
-      on E: Exception do
-        TWakaTimeLogger.Log('Error sending command to wakatime-cli => ' +
-          E.Message);
+    if not CreateProcess(nil, PChar(CommandLine), nil, nil, False,
+      CREATE_NO_WINDOW, nil, nil, StartInfo, ProcessInfo) then
+      TWakaTimeLogger.Log('Failed to launch wakatime-cli (error ' +
+        IntToStr(GetLastError) + ').')
+    else
+    begin
+      CloseHandle(ProcessInfo.hProcess);
+      CloseHandle(ProcessInfo.hThread);
+      TWakaTimeLogger.Log('Command executed.');
     end;
-
-    TWakaTimeLogger.Log('Completed without errors');
-  finally
-    Commands.Free;
+  except
+    on E: Exception do
+      TWakaTimeLogger.Log('Error sending command to wakatime-cli => ' + E.Message);
   end;
 end;
 

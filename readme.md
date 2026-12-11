@@ -100,6 +100,19 @@ Before start close all projects opened on your Delphi IDE.
 
 3- Extract into the **.wakatime** directory and rename the file to **wakatime-cli.exe**
 
+## Testing
+
+Unit tests use [DUnit](https://github.com/ddmitov/dunit) (included with RAD Studio in `source\DUnit`):
+
+```powershell
+# Run unit tests (CommandBuilder, Settings, CLIInstaller, Notifier lifecycle)
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
+
+# Run full E2E test: downloads real wakatime-cli, sends Delphi + C++Builder heartbeats
+# through the plugin against a local mock HTTP server and validates the JSON payloads
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\e2e-wakatime.ps1
+```
+
 ## Possible Improvements
 
 1- Add support to IOTAFormNotifier and send the heartbeat on form save or changed. It doesn't affect anything now but I have to test it to see if it is worth implementing it.
