@@ -117,7 +117,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\e2e-wakatime.ps1
 
 ## Building release packages & installer
 
-1- Build all supported packages (Delphi 11.3, 12.0 and 13.0 Win32/Win64) into `dist\1.6.0\`:
+1- Build the packages for all Delphi / RAD Studio versions installed on your machine (auto-detected via the Windows Registry and under `C:\Program Files (x86)\Embarcadero\Studio`, `CodeGear\RAD Studio` and `Borland\Delphi7`) into `dist\1.6.0\`, including ready-to-install per-IDE `.zip` archives under `dist\1.6.0\packages\`:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-packages.ps1
@@ -125,7 +125,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-packages.ps1
 
 2- Compile `installer\WakaTimePlugin.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php) to generate a Windows installer that detects installed RAD Studio versions and registers the BPLs automatically.
 
-> **CI:** `.github/workflows/ci.yml` validates PowerShell syntax and the Inno Setup script on `windows-latest`. Full Delphi compilation and DUnit/E2E tests run on a self-hosted Windows runner labeled `[self-hosted, windows, delphi]` with RAD Studio installed.
+### Automated builds & GitHub Releases
+
+- **CI (`.github/workflows/ci.yml`):** validates PowerShell syntax and compiles the Inno Setup script on `windows-latest` for every PR. On pushes to `main` (and manual dispatch), it also runs the DUnit + E2E tests and builds packages on a self-hosted Windows runner labeled `[self-hosted, windows, delphi]`.
+- **Release (`.github/workflows/release.yml`):** pushing a tag `v*` (e.g. `git tag v1.6.0 && git push origin v1.6.0`) or running the workflow manually triggers a self-hosted build for every RAD Studio version installed on the runner, runs the full test suite, compiles the Inno Setup installer (if available) and automatically attaches all `.zip` packages and the installer `.exe` to the GitHub Release.
+
+> **Note:** Because RAD Studio is commercial software, GitHub-hosted runners do not include Delphi. To build all supported IDEs automatically (D7 through D13), register a self-hosted Windows runner with the desired RAD Studio versions and Inno Setup 6 installed, and tag it with `self-hosted`, `windows`, and `delphi`.
 
 ## Possible Improvements
 

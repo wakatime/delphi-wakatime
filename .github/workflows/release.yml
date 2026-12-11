@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build all installed IDEs and publish release
+    runs-on: [self-hosted, windows, delphi]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = if ($tag.StartsWith('v')) { $tag.Substring(1) } else { '1.6.0' }
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run DUnit unit tests
+        shell: pwsh
+        run: ./tests/run-tests.ps1
+
+      - name: Run E2E heartbeat tests
+        shell: pwsh
+        run: ./tests/e2e-wakatime.ps1
+
+      - name: Build packages for all installed RAD Studio IDEs
+        shell: pwsh
+        run: ./scripts/build-packages.ps1 -Version $env:RELEASE_VERSION
+
+      - name: Compile Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $defaultIscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (Test-Path $defaultIscc) { $iscc = $defaultIscc }
+          }
+          if ($iscc) {
+            $exe = if ($iscc -is [string]) { $iscc } else { $iscc.Source }
+            & $exe "/DMyAppVersion=$env:RELEASE_VERSION" installer\WakaTimePlugin.iss
+          } else {
+            Write-Host "Inno Setup not installed on runner; skipping installer compilation."
+          }
+
+      - name: Publish GitHub Release with binaries
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/${{ env.RELEASE_VERSION }}/packages/*.zip
+            dist/installer/*.exe

@@ -28,7 +28,7 @@ type
     procedure ProcessStateChanged(const Process: IOTAProcess);
     function BeforeProgramLaunch(const Project: IOTAProject): Boolean;
     procedure ProcessMemoryChanged;
-    {$ENDIF}
+    {$IFEND}
   end;
 
 function InstallDebuggerNotifier: Boolean;
