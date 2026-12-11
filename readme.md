@@ -127,7 +127,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-packages.ps1
 
 ### Automated builds & GitHub Releases
 
-- **CI (`.github/workflows/ci.yml`):** validates PowerShell syntax and compiles the Inno Setup script on `windows-latest` for every PR. On pushes to `main` (and manual dispatch), it also runs the DUnit + E2E tests and builds packages on a self-hosted Windows runner labeled `[self-hosted, windows, delphi]`.
+- **CI (`.github/workflows/ci.yml`):** validates PowerShell syntax and compiles the Inno Setup script on `windows-latest` for every PR and push to `main`. The Delphi build + DUnit/E2E test job runs only when manually dispatched (`workflow_dispatch`) on a self-hosted Windows runner labeled `[self-hosted, windows, delphi]`.
 - **Release (`.github/workflows/release.yml`):** pushing a tag `v*` (e.g. `git tag v1.6.0 && git push origin v1.6.0`) or running the workflow manually triggers a self-hosted build for every RAD Studio version installed on the runner, runs the full test suite, compiles the Inno Setup installer (if available) and automatically attaches all `.zip` packages and the installer `.exe` to the GitHub Release.
 
 > **Note:** Because RAD Studio is commercial software, GitHub-hosted runners do not include Delphi. To build all supported IDEs automatically (D7 through D13), register a self-hosted Windows runner with the desired RAD Studio versions and Inno Setup 6 installed, and tag it with `self-hosted`, `windows`, and `delphi`.
