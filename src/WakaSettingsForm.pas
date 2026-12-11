@@ -4,7 +4,7 @@ interface
 
 uses
   Windows, Messages, SysUtils, Variants, Classes, Graphics, Controls, Forms,
-  Dialogs, StdCtrls, ExtCtrls, Buttons, Menus, ToolsApi, WakaTimeLogger;
+  Dialogs, StdCtrls, ExtCtrls, Buttons, Menus, ToolsApi, WakaTimeLogger, WakaTimeTodayStats;
 
 type
   TWakaTimeSettingsForm = class(TForm)
@@ -13,10 +13,14 @@ type
     Label1: TLabel;
     EditApiKey: TEdit;
     CheckBoxDebugMode: TCheckBox;
+    LabelToday: TLabel;
   private
-    { Private declarations }
+    FTodayThread: TWakaTimeTodayThread;
+    FTodayPoller: TTimer;
+    procedure OnTodayPollerTimer(Sender: TObject);
   public
-
+    procedure StartTodayStats;
+    destructor Destroy; override;
   end;
 
   TWakaTimeMenu = class(TMenuItem)
@@ -103,6 +107,7 @@ begin
   try
     SettingsForm.EditApiKey.Text := WakaSettings.ApiKey;
     SettingsForm.CheckBoxDebugMode.Checked := WakaSettings.Debug;
+    SettingsForm.StartTodayStats;
 
     if SettingsForm.ShowModal = mrOk then
     begin
@@ -113,6 +118,36 @@ begin
   finally
     SettingsForm.Free;
   end;
+end;
+
+procedure TWakaTimeSettingsForm.StartTodayStats;
+begin
+  LabelToday.Caption := 'Today: loading coding activity...';
+  FTodayThread := TWakaTimeTodayThread.Create(WakaSettings.CLIPath);
+  FTodayPoller := TTimer.Create(Self);
+  FTodayPoller.Interval := 250;
+  FTodayPoller.OnTimer := OnTodayPollerTimer;
+  FTodayPoller.Enabled := True;
+end;
+
+procedure TWakaTimeSettingsForm.OnTodayPollerTimer(Sender: TObject);
+begin
+  if Assigned(FTodayThread) and FTodayThread.IsReady then
+  begin
+    FTodayPoller.Enabled := False;
+    LabelToday.Caption := 'Today: ' + FTodayThread.ResultText;
+  end;
+end;
+
+destructor TWakaTimeSettingsForm.Destroy;
+begin
+  FreeAndNil(FTodayPoller);
+  if Assigned(FTodayThread) then
+  begin
+    FTodayThread.WaitFor;
+    FreeAndNil(FTodayThread);
+  end;
+  inherited Destroy;
 end;
 
 procedure RemoveWakaTimeMenuItem;

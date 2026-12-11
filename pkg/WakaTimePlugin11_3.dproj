@@ -167,6 +167,7 @@
         <DCCReference Include="..\src\WakaTimeNotifier.pas"/>
         <DCCReference Include="..\src\WakaTimeSendHeartbeatThread.pas"/>
         <DCCReference Include="..\src\WakaTimeSettings.pas"/>
+        <DCCReference Include="..\src\WakaTimeTodayStats.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

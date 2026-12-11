@@ -10,6 +10,7 @@ uses
   TestWakaTimeSettings in 'TestWakaTimeSettings.pas',
   TestWakaTimeCLIInstaller in 'TestWakaTimeCLIInstaller.pas',
   TestWakaTimeHeartbeatSender in 'TestWakaTimeHeartbeatSender.pas',
+  TestWakaTimeTodayStats in 'TestWakaTimeTodayStats.pas',
   TestWakaTimeNotifier in 'TestWakaTimeNotifier.pas';
 
 var

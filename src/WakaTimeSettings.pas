@@ -5,7 +5,7 @@ interface
 uses WakaTimeCLIInstaller, WakaTimeCLIInstallerThread;
 
 const
-  PluginVersion = '1.5.0';
+  PluginVersion = '1.6.0';
 
 type
   TWakaTimeSettings = class

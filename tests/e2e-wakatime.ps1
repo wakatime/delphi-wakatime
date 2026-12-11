@@ -78,8 +78,13 @@ while ((Get-Date) -lt $endTime) {
             }
         }
         $respBody = '{"data":[{"id":"e2e-hb-1"}]}'
+        $statusCode = '202 Accepted'
+        if ($url -match 'statusbar/today') {
+            $respBody = '{"data":{"grand_total":{"text":"1 hr 23 mins","hours":1,"minutes":23,"total_seconds":4980},"categories":[{"name":"coding","text":"1 hr 23 mins","hours":1}]}}'
+            $statusCode = '200 OK'
+        }
         $respBytes = [System.Text.Encoding]::UTF8.GetBytes($respBody)
-        $respHeader = "HTTP/1.1 202 Accepted`r`nContent-Type: application/json`r`nContent-Length: $($respBytes.Length)`r`nConnection: close`r`n`r`n"
+        $respHeader = "HTTP/1.1 $statusCode`r`nContent-Type: application/json`r`nContent-Length: $($respBytes.Length)`r`nConnection: close`r`n`r`n"
         $respHeaderBytes = [System.Text.Encoding]::ASCII.GetBytes($respHeader)
         $stream.Write($respHeaderBytes, 0, $respHeaderBytes.Length)
         $stream.Write($respBytes, 0, $respBytes.Length)
@@ -134,8 +139,8 @@ try {
     if (-not $buildHb) { throw 'Build heartbeat missing' }
     if (-not $cppHb) { throw 'C++Builder heartbeat missing' }
 
-    if ($delphiHb.userAgent -notmatch 'delphi-wakatime/1\.5\.0') { throw "Unexpected Delphi UA: $($delphiHb.userAgent)" }
-    if ($cppHb.userAgent -notmatch 'cppbuilder-wakatime/1\.5\.0') { throw "Unexpected C++Builder UA: $($cppHb.userAgent)" }
+    if ($delphiHb.userAgent -notmatch 'delphi-wakatime/1\.6\.0') { throw "Unexpected Delphi UA: $($delphiHb.userAgent)" }
+    if ($cppHb.userAgent -notmatch 'cppbuilder-wakatime/1\.6\.0') { throw "Unexpected C++Builder UA: $($cppHb.userAgent)" }
 
     $d0 = @($delphiHb.body | ConvertFrom-Json)[0]
     $b0 = @($buildHb.body | ConvertFrom-Json)[0]
