@@ -768,7 +768,7 @@ begin
     end;
 
     // Keep cached project names in sync when the active project or group changes
-    if NotifyCode in [ofnActiveProjectChanged, ofnEndProjectGroupOpen, ofnEndProjectGroupClose] then
+    if NotifyCode in [ofnActiveProjectChanged, ofnDefaultDesktopLoad] then
     begin
       if Assigned(SourceEditorNotifiers) then
       begin

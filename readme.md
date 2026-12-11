@@ -117,7 +117,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\e2e-wakatime.ps1
 
 ## Building release packages & installer
 
-1- Build the packages for all RAD Studio versions installed on your machine (auto-detected under `C:\Program Files (x86)\Embarcadero\Studio` and `C:\Program Files\Embarcadero\Studio`) into `dist\1.6.0\`, including ready-to-install per-IDE `.zip` archives under `dist\1.6.0\packages\`:
+1- Build the packages for all Delphi / RAD Studio versions installed on your machine (auto-detected via the Windows Registry and under `C:\Program Files (x86)\Embarcadero\Studio`, `CodeGear\RAD Studio` and `Borland\Delphi7`) into `dist\1.6.0\`, including ready-to-install per-IDE `.zip` archives under `dist\1.6.0\packages\`:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-packages.ps1
