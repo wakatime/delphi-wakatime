@@ -53,6 +53,8 @@ You can also show support by showing on your repository that you use this lib on
 
 > **C++ Builder:** When working on a C++ Builder project (or editing `.cpp`, `.cc`, `.cxx`, `.h`, `.hh`, `.hpp` files), heartbeats are automatically reported with the `cppbuilder-wakatime` plugin identifier so your dashboard shows C++ Builder as the editor.
 
+> **Activity categories & cursor position:** Besides `coding`, the plugin reports `building` while compiling, `debugging` while running under the IDE debugger, and `designing` when working in the VCL/FMX form designer (`IOTAFormNotifier`). Heartbeats also include the current cursor line and column (`--lineno` / `--cursorpos`).
+
 4- Close the project
 
 5- Go to the **Tools** menu and access the new **WakaTime Settings** menu.
@@ -115,8 +117,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\e2e-wakatime.ps1
 
 ## Possible Improvements
 
-1- Add support to IOTAFormNotifier and send the heartbeat on form save or changed. It doesn't affect anything now but I have to test it to see if it is worth implementing it.
+1- Add an inno setup installer to simplify the process of installing. 
 
-2- Add an inno setup installer to simplify the process of installing. 
-
-3- Add to some package manager?
+2- Add to some package manager?

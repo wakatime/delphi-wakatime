@@ -126,16 +126,19 @@ try {
     $requests = Get-Content $captureFile -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json }
     $heartbeats = $requests | Where-Object { $_.method -eq 'POST' -and $_.body -match 'Unit1\.pas|Main\.cpp' }
 
-    $delphiHb = $heartbeats | Where-Object { $_.body -match 'Unit1\.pas' } | Select-Object -First 1
+    $delphiHb = $heartbeats | Where-Object { $_.body -match 'Unit1\.pas' -and $_.body -notmatch '"category"' } | Select-Object -First 1
+    $buildHb = $heartbeats | Where-Object { $_.body -match '"category":"building"' } | Select-Object -First 1
     $cppHb = $heartbeats | Where-Object { $_.body -match 'Main\.cpp' } | Select-Object -First 1
 
     if (-not $delphiHb) { throw 'Delphi heartbeat missing' }
+    if (-not $buildHb) { throw 'Build heartbeat missing' }
     if (-not $cppHb) { throw 'C++Builder heartbeat missing' }
 
-    if ($delphiHb.userAgent -notmatch 'delphi-wakatime/1\.4\.0') { throw "Unexpected Delphi UA: $($delphiHb.userAgent)" }
-    if ($cppHb.userAgent -notmatch 'cppbuilder-wakatime/1\.4\.0') { throw "Unexpected C++Builder UA: $($cppHb.userAgent)" }
+    if ($delphiHb.userAgent -notmatch 'delphi-wakatime/1\.5\.0') { throw "Unexpected Delphi UA: $($delphiHb.userAgent)" }
+    if ($cppHb.userAgent -notmatch 'cppbuilder-wakatime/1\.5\.0') { throw "Unexpected C++Builder UA: $($cppHb.userAgent)" }
 
     $d0 = @($delphiHb.body | ConvertFrom-Json)[0]
+    $b0 = @($buildHb.body | ConvertFrom-Json)[0]
     $c0 = @($cppHb.body | ConvertFrom-Json)[0]
 
     $dEntity = $d0.entity -replace '/', '\'
@@ -143,6 +146,10 @@ try {
     if ($dEntity -notlike '*My Project=v1\Unit1.pas') { throw "Delphi entity corrupted: $($d0.entity)" }
     if ($d0.lines -ne 42) { throw "Expected 42 lines, got $($d0.lines)" }
     if ($d0.is_write -eq $true) { throw 'Typing/focus heartbeat must have is_write=false' }
+
+    if ($b0.category -ne 'building') { throw "Expected building category, got $($b0.category)" }
+    if ($b0.lineno -ne 15) { throw "Expected lineno=15, got $($b0.lineno)" }
+    if ($b0.cursorpos -ne 8) { throw "Expected cursorpos=8, got $($b0.cursorpos)" }
 
     if ($cEntity -notlike '*My Project=v1\Main.cpp') { throw "Cpp entity corrupted: $($c0.entity)" }
     if ($c0.is_write -ne $true) { throw 'Save heartbeat must have is_write=true' }

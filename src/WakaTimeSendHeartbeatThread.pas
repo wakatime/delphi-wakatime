@@ -16,12 +16,16 @@ type
     FTotalLines: Integer;
     FIsWrite: Boolean;
     FPersonality: string;
+    FCategory: string;
+    FLineNo: Integer;
+    FCursorPos: Integer;
     function GetUserAgent: string;
   protected
     procedure Execute; override;
   public
     constructor Create(CLIPath, APIKey, Personality, FileName, ProjectName: string;
-      IsFile: Boolean; TotalLines: Integer; IsWrite: Boolean);
+      IsFile: Boolean; TotalLines: Integer; IsWrite: Boolean; const Category: string = '';
+      LineNo: Integer = 0; CursorPos: Integer = 0);
   end;
 
 implementation
@@ -117,7 +121,8 @@ const
   {$IFEND}
 
 constructor TSendHeartbeatThread.Create(CLIPath, APIKey, Personality, FileName,
-  ProjectName: string; IsFile: Boolean; TotalLines: Integer; IsWrite: Boolean);
+  ProjectName: string; IsFile: Boolean; TotalLines: Integer; IsWrite: Boolean;
+  const Category: string = ''; LineNo: Integer = 0; CursorPos: Integer = 0);
 begin
   inherited Create(False);
   FreeOnTerminate := True;
@@ -129,6 +134,9 @@ begin
   FIsFile := IsFile;
   FTotalLines := TotalLines;
   FIsWrite := IsWrite;
+  FCategory := Category;
+  FLineNo := LineNo;
+  FCursorPos := CursorPos;
 end;
 
 function TSendHeartbeatThread.GetUserAgent: string;
@@ -150,7 +158,8 @@ begin
 
   CLIFileName := IncludeTrailingPathDelimiter(FCLIPath) + 'wakatime-cli.exe';
   CommandLine := QuoteWindowsArg(CLIFileName) + ' ' +
-    BuildHeartbeatCommandLine(FFileName, FProjectName, GetUserAgent, FTotalLines, FIsWrite);
+    BuildHeartbeatCommandLine(FFileName, FProjectName, GetUserAgent, FTotalLines, FIsWrite,
+      FCategory, FLineNo, FCursorPos);
   UniqueString(CommandLine); // CreateProcessW modifies lpCommandLine in-place
 
   TWakaTimeLogger.Log('Running: ' + CLIFileName);

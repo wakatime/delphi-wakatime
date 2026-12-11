@@ -97,6 +97,10 @@ begin
 
       WriteLn('[E2E] Sending C++Builder write heartbeat (isWrite=true)');
       Sender.SendHeartbeat(CppFile, 'My Project=v1.cbproj', 10, True, 'cppbuilder');
+      Sleep(2500);
+
+      WriteLn('[E2E] Sending build heartbeat (category=building, lineno=15, cursorpos=8)');
+      Sender.SendHeartbeat(SourceFile, 'My Project=v1.dproj', 42, False, 'delphi', waBuilding, 15, 8);
 
       StartTick := GetTickCount;
       repeat

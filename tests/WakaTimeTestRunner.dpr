@@ -9,6 +9,7 @@ uses
   TestWakaTimeCommandBuilder in 'TestWakaTimeCommandBuilder.pas',
   TestWakaTimeSettings in 'TestWakaTimeSettings.pas',
   TestWakaTimeCLIInstaller in 'TestWakaTimeCLIInstaller.pas',
+  TestWakaTimeHeartbeatSender in 'TestWakaTimeHeartbeatSender.pas',
   TestWakaTimeNotifier in 'TestWakaTimeNotifier.pas';
 
 var
